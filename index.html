@@ -1,0 +1,117 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#004b87"><title>Relevamiento de medidores</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<style>
+:root{--az:#004b87;--bg:#eef2f6;--tx:#17212b;--ok:#2e7d32;--pe:#e08a00}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+header{background:var(--az);color:#fff;position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top);box-shadow:0 2px 6px #0005}
+.bar{display:flex;align-items:center;gap:4px;padding:10px 8px 6px 16px}
+h1{font-size:22px;font-weight:500;margin:0;flex:1}
+.ib{background:none;border:0;color:#fff;font-size:22px;width:44px;height:44px;border-radius:50%}
+.tabs{display:flex}
+.tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:#bcd6ee;padding:12px 0;font:600 14px system-ui}
+.tabs button.on{color:#fff;border-color:#fff}
+.sendbar{background:#fff;padding:8px 12px}
+.sendbar button{width:100%;border:0;border-radius:4px;background:#e08a00;color:#fff;font:700 15px system-ui;padding:13px}
+.sendbar button:disabled{background:#c9d3dd;color:#6b7a89}
+main{padding:12px 12px calc(96px + env(safe-area-inset-bottom))}
+.card{background:#fff;border-radius:6px;padding:12px 14px;margin-bottom:10px;border-left:5px solid var(--pe);box-shadow:0 1px 3px #0003;position:relative}
+.card.env{border-color:var(--ok)}
+.card b{font-size:18px;letter-spacing:.5px}
+.card small{display:block;color:#5b6b7a}
+.card p{margin:6px 0 0}
+.chip{position:absolute;right:12px;top:12px;font-size:12px;font-weight:600;color:var(--pe)}
+.env .chip{color:var(--ok)}
+.del{position:absolute;right:6px;bottom:4px;background:none;border:0;color:#a33;font-size:20px;padding:6px 10px}
+.vacio{text-align:center;color:#5b6b7a;margin-top:40px}
+.fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;border:0;background:var(--az);color:#fff;font-size:34px;box-shadow:0 4px 10px #0006}
+.ov{position:fixed;inset:0;background:#0008;display:none;align-items:flex-end;justify-content:center;z-index:10}
+.ov.on{display:flex}
+.dlg{background:#fff;width:100%;max-width:520px;border-radius:12px 12px 0 0;padding:18px 18px calc(14px + env(safe-area-inset-bottom));max-height:94vh;overflow:auto}
+.dlg h2{margin:0 0 10px;font-size:20px;font-weight:500;color:var(--az)}
+label{display:block;font-size:13px;color:#5b6b7a;margin:10px 0 2px}
+input[type=text],textarea{width:100%;font:inherit;padding:10px 4px;border:0;border-bottom:2px solid #b8c4d0;background:none;border-radius:0}
+input:focus,textarea:focus{outline:0;border-color:var(--az)}
+#med{font-size:26px;font-weight:600;letter-spacing:1px;text-transform:uppercase}
+textarea{height:64px;resize:none}
+.gps{font-size:13px;margin:12px 0 4px;color:#5b6b7a}
+.gps.ok{color:var(--ok)}
+.seg{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:6px}
+.acc{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.acc button{background:none;border:0;font:700 15px system-ui;color:var(--az);padding:12px 16px}
+.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;display:none;z-index:20}
+</style></head><body>
+<header><div class="bar"><h1>Relevamientos</h1><button class="ib" id="cfg" title="Mi nombre">⚙</button></div>
+<div class="tabs"><button data-t="todas" class="on">Todas</button><button data-t="pend">Pendientes</button><button data-t="env">Enviadas</button></div>
+<div class="sendbar"><button id="enviar">ENVIAR PENDIENTES (0)</button></div></header>
+<main id="lista"></main>
+<button class="fab" id="nuevo" aria-label="Nuevo medidor">+</button>
+<div class="ov" id="ov"><div class="dlg">
+<h2>Nuevo medidor</h2>
+<label for="med">Número de medidor</label><input type="text" id="med" autocomplete="off" autocapitalize="characters">
+<label for="dir">Dirección</label><input type="text" id="dir" autocomplete="off">
+<label for="zona">Zona</label><input type="text" id="zona" autocomplete="off">
+<label for="obs">Observación</label><textarea id="obs"></textarea>
+<div class="gps" id="gps">Buscando ubicación…</div>
+<label class="seg"><input type="checkbox" id="seguir" checked> Seguir cargando</label>
+<div class="acc"><button id="cancelar">CANCELAR</button><button id="aceptar">ACEPTAR</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+<script src="config.js"></script>
+<script>
+const $=s=>document.querySelector(s),LS='rel_items',CG='rel_cfg';
+let enviando=false,items=JSON.parse(localStorage.getItem(LS)||'[]'),cfg=JSON.parse(localStorage.getItem(CG)||'{}'),tab='todas',pos=null,wid=null;
+const guardar=()=>localStorage.setItem(LS,JSON.stringify(items));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2200)}
+function render(){
+  const np=items.filter(i=>!i.sent).length,b=$('#enviar');b.textContent=np?'ENVIAR PENDIENTES ('+np+')':'NO HAY PENDIENTES';b.disabled=!np||enviando;
+  const l=items.filter(i=>tab==='todas'||(tab==='env')===i.sent).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  $('#lista').innerHTML=l.length?l.map(i=>`<div class="card ${i.sent?'env':''}"><span class="chip">${i.sent?'ENVIADO':'PENDIENTE'}</span><b>${esc(i.medidor)}</b><small>${esc(i.direccion)||'Sin dirección'}${i.zona?' · '+esc(i.zona):''}</small><small>${new Date(i.fecha).toLocaleString('es-AR')}${i.lat?' · con ubicación':' · sin ubicación'}</small>${i.observacion?`<p>${esc(i.observacion)}</p>`:''}${i.sent?'':`<button class="del" data-id="${i.id}" aria-label="Eliminar">🗑</button>`}</div>`).join(''):'<p class="vacio">No hay relevamientos todavía.<br>Tocá + para cargar el primero.</p>';
+}
+function gpsOn(){
+  pos=null;const g=$('#gps');g.className='gps';g.textContent='Buscando ubicación…';
+  if(!navigator.geolocation){g.textContent='Este equipo no tiene GPS';return}
+  wid=navigator.geolocation.watchPosition(p=>{if(!pos||p.coords.accuracy<=pos.accuracy){pos={lat:p.coords.latitude,lng:p.coords.longitude,accuracy:Math.round(p.coords.accuracy)}}
+    g.className='gps ok';g.textContent='Ubicación lista (±'+pos.accuracy+' m)'},()=>{g.textContent='Sin ubicación: activá el GPS y permitilo'},{enableHighAccuracy:true,maximumAge:0,timeout:30000});
+}
+function gpsOff(){if(wid!=null)navigator.geolocation.clearWatch(wid);wid=null}
+function abrir(){
+  $('#med').value='';$('#dir').value='';$('#obs').value='';$('#zona').value=cfg.zona||'';
+  $('#ov').classList.add('on');gpsOn();setTimeout(()=>$('#med').focus(),150);
+}
+function cerrar(){gpsOff();$('#ov').classList.remove('on')}
+function pedirNombre(){const n=prompt('¿Quién relevará? (nombre del inspector)',cfg.relevador||'');if(n!==null){cfg.relevador=n.trim();localStorage.setItem(CG,JSON.stringify(cfg))}return cfg.relevador}
+function aceptar(){
+  const m=$('#med').value.trim().toUpperCase();
+  if(!m){toast('Falta el número de medidor');$('#med').focus();return}
+  if(items.some(i=>i.medidor===m)&&!confirm('El medidor '+m+' ya fue cargado. ¿Cargarlo de nuevo?'))return;
+  if(!cfg.relevador&&!pedirNombre())return;
+  cfg.zona=$('#zona').value.trim();localStorage.setItem(CG,JSON.stringify(cfg));
+  items.push({id:(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)),fecha:new Date().toISOString(),relevador:cfg.relevador,zona:cfg.zona,medidor:m,direccion:$('#dir').value.trim(),observacion:$('#obs').value.trim(),lat:pos?+pos.lat.toFixed(6):'',lng:pos?+pos.lng.toFixed(6):'',precision:pos?pos.accuracy:'',sent:false});
+  guardar();render();toast('Guardado '+m);sync();
+  if($('#seguir').checked){gpsOff();abrir()}else cerrar();
+}
+async function sync(manual){
+  const p=items.filter(i=>!i.sent);
+  if(!p.length){if(manual)toast('No hay pendientes');return}
+  if(!CFG.API_URL.startsWith('http')){if(manual)toast('Falta configurar config.js');return}
+  if(enviando)return;enviando=true;$('#enviar').disabled=true;$('#enviar').textContent='ENVIANDO…';
+  try{
+    const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({key:CFG.KEY,items:p.map(({sent,...x})=>x)})});
+    const j=await r.json();
+    if(j.ok){const ok=new Set(j.ids);items.forEach(i=>{if(ok.has(i.id))i.sent=true});guardar();render();if(manual)toast('Enviados '+j.ids.length)}
+    else if(manual)toast('El servidor rechazó el envío ('+j.error+')');
+  }catch(e){if(manual)toast('Sin conexión: quedan pendientes')}
+  enviando=false;render();
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));render()});
+$('#lista').onclick=e=>{const d=e.target.closest('.del');if(d&&confirm('¿Eliminar este relevamiento?')){items=items.filter(i=>i.id!==d.dataset.id);guardar();render()}};
+$('#nuevo').onclick=abrir;$('#cancelar').onclick=cerrar;$('#aceptar').onclick=aceptar;
+$('#enviar').onclick=()=>sync(true);$('#cfg').onclick=pedirNombre;
+addEventListener('online',()=>sync());setInterval(sync,60000);
+render();sync();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>

@@ -1,0 +1,70 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#004b87">
+<title>Panel de relevamientos</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--az:#004b87;--bg:#eef2f6;--tx:#17212b}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,Roboto,sans-serif;background:var(--bg);color:var(--tx);height:100vh;display:flex;flex-direction:column}
+header{background:var(--az);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+h1{font-size:20px;font-weight:500;margin:0;flex:1 1 200px}
+header input,header select,header button{font:inherit;padding:8px 10px;border-radius:4px;border:0}
+header button{background:#fff;color:var(--az);font-weight:700;cursor:pointer}
+#st{font-size:13px;color:#cfe3f5;width:100%}
+.w{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr}
+#map{height:100%;min-height:300px}
+.t{overflow:auto;background:#fff}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;background:#dfe8f1;text-align:left;padding:8px;font-size:13px}
+td{padding:8px;border-bottom:1px solid #e3e9ef;vertical-align:top}
+tr.r{cursor:pointer}tr.r:hover{background:#eef5fc}
+@media(max-width:800px){.w{grid-template-columns:1fr;grid-template-rows:45% 55%}}
+</style></head><body>
+<header><h1>Panel de relevamientos</h1>
+<input id="q" placeholder="Buscar medidor o dirección"><select id="z"><option value="">Todas las zonas</option></select>
+<button id="act">Actualizar</button><button id="csv">Exportar CSV</button><div id="st"></div></header>
+<div class="w"><div id="map"></div><div class="t"><table><thead><tr><th>Medidor</th><th>Dirección</th><th>Zona</th><th>Fecha</th><th>Relevó</th><th>Observación</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="config.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let KEY=localStorage.getItem('pk')||'',data=[],vista=[],marks={};
+const map=L.map('map').setView([-34.6,-58.45],11);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const capa=L.layerGroup().addTo(map);
+async function cargar(){
+  if(!/^https:\/\/script\.google\.com\//.test(CFG.API_URL)){$('#st').textContent='Falta pegar en config.js la URL del script (empieza con https://script.google.com y termina en /exec)';return}
+  if(!KEY){KEY=prompt('Clave de lectura:')||'';localStorage.setItem('pk',KEY)}
+  $('#st').textContent='Actualizando…';
+  try{
+    const r=await fetch(CFG.API_URL+'?key='+encodeURIComponent(KEY));let j;
+    try{j=await r.json()}catch(x){$('#st').textContent='El script no devolvió datos: la implementación debe tener acceso "Cualquier usuario" y la URL terminar en /exec';return}
+    if(!j.ok){if(j.error==='clave'){KEY='';localStorage.removeItem('pk');$('#st').textContent='Clave de lectura incorrecta: tocá Actualizar para ingresarla de nuevo'}else $('#st').textContent='Error del script: '+j.error;return}
+    data=j.rows;
+    const zs=[...new Set(data.map(r=>r.zona).filter(Boolean))].sort(),sel=$('#z').value;
+    $('#z').innerHTML='<option value="">Todas las zonas</option>'+zs.map(z=>`<option>${esc(z)}</option>`).join('');$('#z').value=sel;
+    dibujar();$('#st').textContent=data.length+' relevamientos · actualizado '+new Date().toLocaleTimeString('es-AR')+(location.protocol==='file:'?' · Para ver el mapa, abrí el panel desde una dirección http(s), no como archivo':'');
+  }catch(e){$('#st').textContent='No se pudo conectar: revisá la URL en config.js y la conexión a internet'}
+}
+function dibujar(){
+  const q=$('#q').value.toLowerCase(),z=$('#z').value;
+  vista=data.filter(r=>(!z||r.zona===z)&&(!q||(r.medidor+' '+r.direccion).toLowerCase().includes(q))).sort((a,b)=>String(b.fecha).localeCompare(a.fecha));
+  $('#tb').innerHTML=vista.map((r,i)=>`<tr class="r" data-i="${i}"><td><b>${esc(r.medidor)}</b></td><td>${esc(r.direccion)}</td><td>${esc(r.zona)}</td><td>${new Date(r.fecha).toLocaleString('es-AR')}</td><td>${esc(r.relevador)}</td><td>${esc(r.observacion)}</td></tr>`).join('');
+  capa.clearLayers();marks={};const pts=[];
+  vista.forEach((r,i)=>{if(r.lat===''||r.lng==='')return;
+    const m=L.circleMarker([r.lat,r.lng],{radius:8,color:'#fff',weight:2,fillColor:'#004b87',fillOpacity:.95}).addTo(capa);
+    m.bindPopup(`<b>${esc(r.medidor)}</b><br>${esc(r.direccion)}<br>${esc(r.observacion)}<br><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.lat+','+r.lng)}" target="_blank" rel="noopener">Abrir en Google Maps</a>`);
+    marks[i]=m;pts.push([r.lat,r.lng])});
+  if(pts.length)map.fitBounds(pts,{padding:[30,30],maxZoom:17});
+}
+$('#tb').onclick=e=>{const t=e.target.closest('tr');if(!t)return;const m=marks[t.dataset.i];if(m){map.flyTo(m.getLatLng(),18);m.openPopup()}};
+$('#q').oninput=dibujar;$('#z').onchange=dibujar;$('#act').onclick=cargar;
+$('#csv').onclick=()=>{
+  const c=['fecha','relevador','zona','medidor','direccion','observacion','lat','lng','precision'];
+  const f=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const t='\ufeff'+c.join(',')+'\n'+vista.map(r=>c.map(k=>f(r[k])).join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='relevamientos.csv';a.click();
+};
+cargar();setInterval(cargar,60000);
+</script></body></html>
