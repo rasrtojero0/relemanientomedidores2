@@ -57,7 +57,7 @@ async function cargar(){
     const zs=[...new Set(data.map(r=>r.zona).filter(Boolean))].sort(),sel=$('#z').value;
     $('#z').innerHTML='<option value="">Todas las zonas</option>'+zs.map(z=>`<option>${esc(z)}</option>`).join('');$('#z').value=sel;
     dibujar();const nr=data.filter(dup).length;
-    $('#st').textContent=data.length+' relevamientos'+(nr?' · '+nr+' repetidos':'')+' · actualizado '+new Date().toLocaleTimeString('es-AR');
+    $('#st').textContent=data.length+' relevamientos'+(nr?' · '+nr+' repetidos':'')+' · actualizado '+new Date().toLocaleTimeString('es-AR')+(data.length&&!('reja' in data[0])?' · ⚠ Script desactualizado: falta crear nueva versión de la implementación':'');
   }catch(e){$('#st').textContent='No se pudo conectar: revisá la URL en config.js y la conexión'}
 }
 function dibujar(){
@@ -74,7 +74,7 @@ function dibujar(){
 $('#tb').onclick=async e=>{
   const x=e.target.closest('.x');
   if(x){const r=data.find(d=>d.id===x.dataset.id);if(!r||!confirm('¿Eliminar el medidor '+r.medidor+'?'))return;
-    try{const j=await post({action:'borrar',ids:[r.id]});if(j.ok)cargar();else alert('No se pudo borrar: '+j.error)}catch(err){alert('No se pudo conectar')}return}
+    try{const j=await post({action:'borrar',ids:[r.id]});if(j.ok&&j.borrados>0)cargar();else if(j.ok)alert('No se borró nada. El script de Apps Script tiene una versión vieja del código: pegá el Code.gs nuevo y creá una nueva versión de la implementación.');else alert('No se pudo borrar: '+j.error)}catch(err){alert('No se pudo conectar')}return}
   const t=e.target.closest('tr');if(!t)return;const m=marks[t.dataset.i];if(m){map.flyTo(m.getLatLng(),18);m.openPopup()}
 };
 $('#q').oninput=dibujar;$('#z').onchange=dibujar;$('#rep').onchange=dibujar;$('#act').onclick=cargar;
@@ -100,7 +100,7 @@ $('#bt').onclick=async()=>{
   if(!data.length)return alert('No hay datos para borrar');
   if(confirm('Vas a borrar TODOS los medidores ('+data.length+').\n\n¿Querés descargar el informe antes de borrar?\nAceptar = descargar CSV ahora\nCancelar = no descargar'))csv(data);
   if(!confirm('¿Confirmás borrar definitivamente los '+data.length+' medidores? No se puede deshacer.'))return;
-  try{const j=await post({action:'borrar',todos:true});if(j.ok){alert('Se borraron '+j.borrados+' medidores');cargar()}else alert('No se pudo borrar: '+j.error)}catch(err){alert('No se pudo conectar')}
+  try{const j=await post({action:'borrar',todos:true});if(j.ok&&j.borrados===undefined)alert('No se borró nada. El script de Apps Script tiene una versión vieja del código: pegá el Code.gs nuevo y creá una nueva versión de la implementación.');else if(j.ok){alert('Se borraron '+j.borrados+' medidores');cargar()}else alert('No se pudo borrar: '+j.error)}catch(err){alert('No se pudo conectar')}
 };
 cargar();setInterval(cargar,60000);
 </script></body></html>

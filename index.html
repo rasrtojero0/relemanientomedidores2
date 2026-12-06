@@ -106,7 +106,7 @@ async function sync(manual){
   try{
     const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({key:CFG.KEY,items:p.map(({sent,...x})=>x)})});
     let j;try{j=JSON.parse(await r.text())}catch(x){if(manual)toast('El script no devolvió datos válidos. Revisá que el acceso sea "Cualquier usuario" y la URL de config.js',7000);enviando=false;render();return}
-    if(j.ok){const ok=new Set(j.ids);items.forEach(i=>{if(ok.has(i.id))i.sent=true});guardar();render();if(j.repetidos&&j.repetidos.length)toast('⚠ Medidor repetido: '+j.repetidos.map(r=>r.medidor+' (ya cargado por '+(r.relevador||'otro relevador')+')').join(', '),9000);else if(manual)toast('Enviados '+j.ids.length)}
+    if(j.ok){const ok=new Set(j.ids);items.forEach(i=>{if(ok.has(i.id))i.sent=true});guardar();render();if(j.repetidos&&j.repetidos.length)toast('⚠ Medidor repetido: '+j.repetidos.map(r=>r.medidor+' (ya cargado por '+(r.relevador||'otro relevador')+')').join(', '),9000);else if(!('repetidos' in j))toast('⚠ Enviado, pero el script de Apps Script está desactualizado: no guarda la reja para pinza',9000);else if(manual)toast('Enviados '+j.ids.length)}
     else if(manual)toast('El servidor rechazó el envío: '+j.error,7000);
   }catch(e){if(manual)toast(navigator.onLine?'No se pudo contactar al script ('+e.message+'). Revisá la URL de config.js':'Sin internet: quedan pendientes',7000)}
   enviando=false;render();
