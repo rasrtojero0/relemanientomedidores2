@@ -6,10 +6,12 @@
 :root{--az:#004b87;--bg:#eef2f6;--tx:#17212b}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.4 system-ui,Roboto,sans-serif;background:var(--bg);color:var(--tx);height:100vh;display:flex;flex-direction:column}
-header{background:var(--az);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+header{background:var(--az);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 h1{font-size:20px;font-weight:500;margin:0;flex:1 1 200px}
-header input,header select,header button{font:inherit;padding:8px 10px;border-radius:4px;border:0}
-header button{background:#fff;color:var(--az);font-weight:700;cursor:pointer}
+header input,header select,.btn{font:inherit;padding:8px 10px;border-radius:4px;border:0}
+.btn{background:#fff;color:var(--az);font-weight:700;cursor:pointer;text-decoration:none}
+.btn.red{background:#c62828;color:#fff}
+header label{font-size:14px;display:flex;align-items:center;gap:4px}
 #st{font-size:13px;color:#cfe3f5;width:100%}
 .w{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr}
 #map{height:100%;min-height:300px}
@@ -18,53 +20,87 @@ table{width:100%;border-collapse:collapse}
 th{position:sticky;top:0;background:#dfe8f1;text-align:left;padding:8px;font-size:13px}
 td{padding:8px;border-bottom:1px solid #e3e9ef;vertical-align:top}
 tr.r{cursor:pointer}tr.r:hover{background:#eef5fc}
+.pz{background:#f2c200;color:#222;font-size:11px;font-weight:700;padding:2px 6px;border-radius:3px}
+.x{background:none;border:0;font-size:18px;cursor:pointer}
 @media(max-width:800px){.w{grid-template-columns:1fr;grid-template-rows:45% 55%}}
 </style></head><body>
 <header><h1>Panel de relevamientos</h1>
 <input id="q" placeholder="Buscar medidor o dirección"><select id="z"><option value="">Todas las zonas</option></select>
-<button id="act">Actualizar</button><button id="csv">Exportar CSV</button><div id="st"></div></header>
-<div class="w"><div id="map"></div><div class="t"><table><thead><tr><th>Medidor</th><th>Dirección</th><th>Zona</th><th>Fecha</th><th>Relevó</th><th>Observación</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+<label><input type="checkbox" id="rep"> Solo repetidos</label>
+<button class="btn" id="act">Actualizar</button><button class="btn" id="csv">Exportar CSV</button><button class="btn" id="pdf">Exportar PDF</button><a class="btn" href="metricas.html">Métricas</a><button class="btn red" id="bt">Borrar todos</button><div id="st"></div></header>
+<div class="w"><div id="map"></div><div class="t"><table><thead><tr><th>Medidor</th><th>Dirección</th><th>Zona</th><th>Reja</th><th>Fecha</th><th>Relevó</th><th>Observación</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="config.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let KEY=localStorage.getItem('pk')||'',data=[],vista=[],marks={};
+const fmt=f=>{const d=new Date(f);return isNaN(d)?f:d.toLocaleString('es-AR')};
+let KEY=localStorage.getItem('pk')||'',data=[],vista=[],marks={},cnt={};
+const dup=r=>cnt[r.medidor]>1;
 const map=L.map('map').setView([-34.6,-58.45],11);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 const capa=L.layerGroup().addTo(map);
+const lg=L.control({position:'bottomleft'});
+lg.onAdd=()=>{const d=L.DomUtil.create('div');d.style.cssText='background:#fff;padding:6px 10px;border-radius:4px;font:13px system-ui;box-shadow:0 1px 4px #0004';d.innerHTML='<span style="color:#2e7d32">●</span> Directo &nbsp; <span style="color:#e6b800">●</span> Reja para pinza &nbsp; <span style="color:#c62828">◯</span> Repetido';return d};lg.addTo(map);
+async function post(b){const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({key:KEY,...b})});return r.json()}
 async function cargar(){
-  if(!/^https:\/\/script\.google\.com\//.test(CFG.API_URL)){$('#st').textContent='Falta pegar en config.js la URL del script (empieza con https://script.google.com y termina en /exec)';return}
-  if(!KEY){KEY=prompt('Clave de lectura:')||'';localStorage.setItem('pk',KEY)}
+  if(!/^https:\/\/script\.google\.com\//.test(CFG.API_URL)){$('#st').textContent='Falta pegar en config.js la URL del script (termina en /exec)';return}
+  if(!KEY){KEY=prompt('Clave del panel:')||'';localStorage.setItem('pk',KEY)}
   $('#st').textContent='Actualizando…';
   try{
     const r=await fetch(CFG.API_URL+'?key='+encodeURIComponent(KEY));let j;
-    try{j=await r.json()}catch(x){$('#st').textContent='El script no devolvió datos: la implementación debe tener acceso "Cualquier usuario" y la URL terminar en /exec';return}
-    if(!j.ok){if(j.error==='clave'){KEY='';localStorage.removeItem('pk');$('#st').textContent='Clave de lectura incorrecta: tocá Actualizar para ingresarla de nuevo'}else $('#st').textContent='Error del script: '+j.error;return}
-    data=j.rows;
+    try{j=await r.json()}catch(x){$('#st').textContent='El script no devolvió datos: revisá el acceso "Cualquier usuario" y la URL /exec';return}
+    if(!j.ok){if(j.error==='clave'){KEY='';localStorage.removeItem('pk');$('#st').textContent='Clave incorrecta: tocá Actualizar para ingresarla de nuevo'}else $('#st').textContent='Error del script: '+j.error;return}
+    data=j.rows;cnt={};data.forEach(r=>cnt[r.medidor]=(cnt[r.medidor]||0)+1);
     const zs=[...new Set(data.map(r=>r.zona).filter(Boolean))].sort(),sel=$('#z').value;
     $('#z').innerHTML='<option value="">Todas las zonas</option>'+zs.map(z=>`<option>${esc(z)}</option>`).join('');$('#z').value=sel;
-    dibujar();$('#st').textContent=data.length+' relevamientos · actualizado '+new Date().toLocaleTimeString('es-AR')+(location.protocol==='file:'?' · Para ver el mapa, abrí el panel desde una dirección http(s), no como archivo':'');
-  }catch(e){$('#st').textContent='No se pudo conectar: revisá la URL en config.js y la conexión a internet'}
+    dibujar();const nr=data.filter(dup).length;
+    $('#st').textContent=data.length+' relevamientos'+(nr?' · '+nr+' repetidos':'')+' · actualizado '+new Date().toLocaleTimeString('es-AR');
+  }catch(e){$('#st').textContent='No se pudo conectar: revisá la URL en config.js y la conexión'}
 }
 function dibujar(){
-  const q=$('#q').value.toLowerCase(),z=$('#z').value;
-  vista=data.filter(r=>(!z||r.zona===z)&&(!q||(r.medidor+' '+r.direccion).toLowerCase().includes(q))).sort((a,b)=>String(b.fecha).localeCompare(a.fecha));
-  $('#tb').innerHTML=vista.map((r,i)=>`<tr class="r" data-i="${i}"><td><b>${esc(r.medidor)}</b></td><td>${esc(r.direccion)}</td><td>${esc(r.zona)}</td><td>${new Date(r.fecha).toLocaleString('es-AR')}</td><td>${esc(r.relevador)}</td><td>${esc(r.observacion)}</td></tr>`).join('');
+  const q=$('#q').value.toLowerCase(),z=$('#z').value,sr=$('#rep').checked;
+  vista=data.filter(r=>(!z||r.zona===z)&&(!sr||dup(r))&&(!q||(r.medidor+' '+r.direccion).toLowerCase().includes(q))).sort((a,b)=>String(b.fecha).localeCompare(a.fecha));
+  $('#tb').innerHTML=vista.map((r,i)=>`<tr class="r" data-i="${i}"><td><b>${esc(r.medidor)}</b>${dup(r)?' <span title="Medidor cargado más de una vez">⚠</span>':''}</td><td>${esc(r.direccion)}</td><td>${esc(r.zona)}</td><td>${r.reja?'<span class="pz">PINZA</span>':'Directo'}</td><td>${fmt(r.fecha)}</td><td>${esc(r.relevador)}</td><td>${esc(r.observacion)}</td><td><button class="x" data-id="${esc(r.id)}" title="Eliminar">🗑</button></td></tr>`).join('');
   capa.clearLayers();marks={};const pts=[];
   vista.forEach((r,i)=>{if(r.lat===''||r.lng==='')return;
-    const m=L.circleMarker([r.lat,r.lng],{radius:8,color:'#fff',weight:2,fillColor:'#004b87',fillOpacity:.95}).addTo(capa);
-    m.bindPopup(`<b>${esc(r.medidor)}</b><br>${esc(r.direccion)}<br>${esc(r.observacion)}<br><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.lat+','+r.lng)}" target="_blank" rel="noopener">Abrir en Google Maps</a>`);
+    const m=L.circleMarker([r.lat,r.lng],{radius:8,color:dup(r)?'#c62828':'#fff',weight:dup(r)?4:2,fillColor:r.reja?'#f2c200':'#2e7d32',fillOpacity:.95}).addTo(capa);
+    m.bindPopup(`<b>${esc(r.medidor)}</b> ${r.reja?'· REJA PARA PINZA':'· Directo'}<br>${esc(r.direccion)}<br>${esc(r.observacion)}<br><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.lat+','+r.lng)}" target="_blank" rel="noopener">Abrir en Google Maps</a>`);
     marks[i]=m;pts.push([r.lat,r.lng])});
   if(pts.length)map.fitBounds(pts,{padding:[30,30],maxZoom:17});
 }
-$('#tb').onclick=e=>{const t=e.target.closest('tr');if(!t)return;const m=marks[t.dataset.i];if(m){map.flyTo(m.getLatLng(),18);m.openPopup()}};
-$('#q').oninput=dibujar;$('#z').onchange=dibujar;$('#act').onclick=cargar;
-$('#csv').onclick=()=>{
-  const c=['fecha','relevador','zona','medidor','direccion','observacion','lat','lng','precision'];
+$('#tb').onclick=async e=>{
+  const x=e.target.closest('.x');
+  if(x){const r=data.find(d=>d.id===x.dataset.id);if(!r||!confirm('¿Eliminar el medidor '+r.medidor+'?'))return;
+    try{const j=await post({action:'borrar',ids:[r.id]});if(j.ok)cargar();else alert('No se pudo borrar: '+j.error)}catch(err){alert('No se pudo conectar')}return}
+  const t=e.target.closest('tr');if(!t)return;const m=marks[t.dataset.i];if(m){map.flyTo(m.getLatLng(),18);m.openPopup()}
+};
+$('#q').oninput=dibujar;$('#z').onchange=dibujar;$('#rep').onchange=dibujar;$('#act').onclick=cargar;
+function csv(rows){
+  const c=['fecha','relevador','zona','medidor','direccion','observacion','reja','lat','lng','precision'];
   const f=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const t='\ufeff'+c.join(',')+'\n'+vista.map(r=>c.map(k=>f(r[k])).join(',')).join('\n');
+  const t='\ufeff'+c.join(',')+'\n'+rows.map(r=>c.map(k=>f(r[k])).join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='relevamientos.csv';a.click();
+}
+$('#csv').onclick=()=>csv(vista);
+$('#pdf').onclick=()=>{
+  if(!vista.length)return alert('No hay datos para exportar');
+  const d=new jspdf.jsPDF({orientation:'landscape'}),np=vista.filter(r=>r.reja).length;
+  d.setFontSize(14);d.text('Relevamiento de medidores - '+new Date().toLocaleDateString('es-AR'),14,14);
+  d.setFontSize(10);d.text('Total: '+vista.length+'   Directos: '+(vista.length-np)+'   Reja para pinza: '+np+'   Repetidos: '+vista.filter(dup).length,14,21);
+  d.autoTable({startY:26,styles:{fontSize:8},headStyles:{fillColor:[0,75,135]},
+    head:[['Medidor','Dirección','Zona','Fecha','Relevó','Reja','Observación']],
+    body:vista.map(r=>[r.medidor+(dup(r)?' (repetido)':''),r.direccion,r.zona,fmt(r.fecha),r.relevador,r.reja?'PINZA':'Directo',r.observacion]),
+    didParseCell:h=>{if(h.section==='body'&&h.row.raw[5]==='PINZA')h.cell.styles.fillColor=[255,244,194]}});
+  d.save('relevamientos.pdf');
+};
+$('#bt').onclick=async()=>{
+  if(!data.length)return alert('No hay datos para borrar');
+  if(confirm('Vas a borrar TODOS los medidores ('+data.length+').\n\n¿Querés descargar el informe antes de borrar?\nAceptar = descargar CSV ahora\nCancelar = no descargar'))csv(data);
+  if(!confirm('¿Confirmás borrar definitivamente los '+data.length+' medidores? No se puede deshacer.'))return;
+  try{const j=await post({action:'borrar',todos:true});if(j.ok){alert('Se borraron '+j.borrados+' medidores');cargar()}else alert('No se pudo borrar: '+j.error)}catch(err){alert('No se pudo conectar')}
 };
 cargar();setInterval(cargar,60000);
 </script></body></html>

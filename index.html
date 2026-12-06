@@ -16,6 +16,9 @@ h1{font-size:22px;font-weight:500;margin:0;flex:1}
 .sendbar{background:#fff;padding:8px 12px}
 .sendbar button{width:100%;border:0;border-radius:4px;background:#e08a00;color:#fff;font:700 15px system-ui;padding:13px}
 .sendbar button:disabled{background:#c9d3dd;color:#6b7a89}
+.pinza{display:flex;align-items:center;gap:10px;background:#fff4c2;border:2px solid #f2c200;border-radius:6px;padding:12px;margin-top:14px;font-weight:700;color:#17212b;font-size:16px}
+.pinza input{width:24px;height:24px}
+.pz{display:inline-block;margin-left:8px;background:#f2c200;color:#222;font-size:11px;font-weight:700;padding:2px 6px;border-radius:3px;vertical-align:middle}
 main{padding:12px 12px calc(96px + env(safe-area-inset-bottom))}
 .card{background:#fff;border-radius:6px;padding:12px 14px;margin-bottom:10px;border-left:5px solid var(--pe);box-shadow:0 1px 3px #0003;position:relative}
 .card.env{border-color:var(--ok)}
@@ -54,6 +57,7 @@ textarea{height:64px;resize:none}
 <label for="dir">Dirección</label><input type="text" id="dir" autocomplete="off">
 <label for="zona">Zona</label><input type="text" id="zona" autocomplete="off">
 <label for="obs">Observación</label><textarea id="obs"></textarea>
+<label class="pinza"><input type="checkbox" id="pinza"> Reja para pinza</label>
 <div class="gps" id="gps">Buscando ubicación…</div>
 <label class="seg"><input type="checkbox" id="seguir" checked> Seguir cargando</label>
 <div class="acc"><button id="cancelar">CANCELAR</button><button id="aceptar">ACEPTAR</button></div>
@@ -65,11 +69,11 @@ const $=s=>document.querySelector(s),LS='rel_items',CG='rel_cfg';
 let enviando=false,items=JSON.parse(localStorage.getItem(LS)||'[]'),cfg=JSON.parse(localStorage.getItem(CG)||'{}'),tab='todas',pos=null,wid=null;
 const guardar=()=>localStorage.setItem(LS,JSON.stringify(items));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2200)}
+function toast(t,ms){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',ms||2200)}
 function render(){
   const np=items.filter(i=>!i.sent).length,b=$('#enviar');b.textContent=np?'ENVIAR PENDIENTES ('+np+')':'NO HAY PENDIENTES';b.disabled=!np||enviando;
-  const l=items.filter(i=>tab==='todas'||(tab==='env')===i.sent).sort((a,b)=>b.fecha.localeCompare(a.fecha));
-  $('#lista').innerHTML=l.length?l.map(i=>`<div class="card ${i.sent?'env':''}"><span class="chip">${i.sent?'ENVIADO':'PENDIENTE'}</span><b>${esc(i.medidor)}</b><small>${esc(i.direccion)||'Sin dirección'}${i.zona?' · '+esc(i.zona):''}</small><small>${new Date(i.fecha).toLocaleString('es-AR')}${i.lat?' · con ubicación':' · sin ubicación'}</small>${i.observacion?`<p>${esc(i.observacion)}</p>`:''}${i.sent?'':`<button class="del" data-id="${i.id}" aria-label="Eliminar">🗑</button>`}</div>`).join(''):'<p class="vacio">No hay relevamientos todavía.<br>Tocá + para cargar el primero.</p>';
+  const l=items.filter(i=>tab==='env'?i.sent:!i.sent).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  $('#lista').innerHTML=l.length?l.map(i=>`<div class="card ${i.sent?'env':''}"><span class="chip">${i.sent?'ENVIADO':'PENDIENTE'}</span><b>${esc(i.medidor)}</b>${i.reja?'<span class="pz">REJA PARA PINZA</span>':''}<small>${esc(i.direccion)||'Sin dirección'}${i.zona?' · '+esc(i.zona):''}</small><small>${new Date(i.fecha).toLocaleString('es-AR')}${i.lat?' · con ubicación':' · sin ubicación'}</small>${i.observacion?`<p>${esc(i.observacion)}</p>`:''}${i.sent?'':`<button class="del" data-id="${i.id}" aria-label="Eliminar">🗑</button>`}</div>`).join(''):(tab==='env'?'<p class="vacio">Todavía no hay envíos.</p>':'<p class="vacio">No hay pendientes.<br>Tocá + para cargar un medidor.</p>');
 }
 function gpsOn(){
   pos=null;const g=$('#gps');g.className='gps';g.textContent='Buscando ubicación…';
@@ -79,7 +83,7 @@ function gpsOn(){
 }
 function gpsOff(){if(wid!=null)navigator.geolocation.clearWatch(wid);wid=null}
 function abrir(){
-  $('#med').value='';$('#dir').value='';$('#obs').value='';$('#zona').value=cfg.zona||'';
+  $('#med').value='';$('#dir').value='';$('#obs').value='';$('#pinza').checked=false;$('#zona').value=cfg.zona||'';
   $('#ov').classList.add('on');gpsOn();setTimeout(()=>$('#med').focus(),150);
 }
 function cerrar(){gpsOff();$('#ov').classList.remove('on')}
@@ -90,7 +94,7 @@ function aceptar(){
   if(items.some(i=>i.medidor===m)&&!confirm('El medidor '+m+' ya fue cargado. ¿Cargarlo de nuevo?'))return;
   if(!cfg.relevador&&!pedirNombre())return;
   cfg.zona=$('#zona').value.trim();localStorage.setItem(CG,JSON.stringify(cfg));
-  items.push({id:(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)),fecha:new Date().toISOString(),relevador:cfg.relevador,zona:cfg.zona,medidor:m,direccion:$('#dir').value.trim(),observacion:$('#obs').value.trim(),lat:pos?+pos.lat.toFixed(6):'',lng:pos?+pos.lng.toFixed(6):'',precision:pos?pos.accuracy:'',sent:false});
+  items.push({id:(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)),fecha:new Date().toISOString(),relevador:cfg.relevador,zona:cfg.zona,medidor:m,direccion:$('#dir').value.trim(),observacion:$('#obs').value.trim(),lat:pos?+pos.lat.toFixed(6):'',lng:pos?+pos.lng.toFixed(6):'',precision:pos?pos.accuracy:'',reja:$('#pinza').checked?'PINZA':'',sent:false});
   guardar();render();toast('Guardado '+m);sync();
   if($('#seguir').checked){gpsOff();abrir()}else cerrar();
 }
@@ -101,10 +105,10 @@ async function sync(manual){
   if(enviando)return;enviando=true;$('#enviar').disabled=true;$('#enviar').textContent='ENVIANDO…';
   try{
     const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({key:CFG.KEY,items:p.map(({sent,...x})=>x)})});
-    const j=await r.json();
-    if(j.ok){const ok=new Set(j.ids);items.forEach(i=>{if(ok.has(i.id))i.sent=true});guardar();render();if(manual)toast('Enviados '+j.ids.length)}
-    else if(manual)toast('El servidor rechazó el envío ('+j.error+')');
-  }catch(e){if(manual)toast('Sin conexión: quedan pendientes')}
+    let j;try{j=JSON.parse(await r.text())}catch(x){if(manual)toast('El script no devolvió datos válidos. Revisá que el acceso sea "Cualquier usuario" y la URL de config.js',7000);enviando=false;render();return}
+    if(j.ok){const ok=new Set(j.ids);items.forEach(i=>{if(ok.has(i.id))i.sent=true});guardar();render();if(j.repetidos&&j.repetidos.length)toast('⚠ Medidor repetido: '+j.repetidos.map(r=>r.medidor+' (ya cargado por '+(r.relevador||'otro relevador')+')').join(', '),9000);else if(manual)toast('Enviados '+j.ids.length)}
+    else if(manual)toast('El servidor rechazó el envío: '+j.error,7000);
+  }catch(e){if(manual)toast(navigator.onLine?'No se pudo contactar al script ('+e.message+'). Revisá la URL de config.js':'Sin internet: quedan pendientes',7000)}
   enviando=false;render();
 }
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));render()});

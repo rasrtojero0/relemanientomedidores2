@@ -1,0 +1,67 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#004b87">
+<title>Métricas de relevamientos</title>
+<style>
+:root{--az:#004b87;--bg:#eef2f6;--tx:#17212b}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+header{background:var(--az);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+h1{font-size:20px;font-weight:500;margin:0;flex:1 1 200px}
+.btn{font:inherit;padding:8px 10px;border-radius:4px;border:0;background:#fff;color:var(--az);font-weight:700;cursor:pointer;text-decoration:none}
+#st{font-size:13px;color:#cfe3f5;width:100%}
+main{padding:14px;max-width:1100px;margin:auto}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.k div{background:#fff;border-radius:6px;padding:12px;box-shadow:0 1px 3px #0002;border-left:5px solid var(--az)}
+.k b{display:block;font-size:26px}
+.card{background:#fff;border-radius:6px;padding:12px 14px;margin-bottom:14px;box-shadow:0 1px 3px #0002;overflow:auto}
+h2{font-size:16px;margin:0 0 8px;color:var(--az)}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;background:#dfe8f1;padding:6px 8px;font-size:13px}
+td{padding:6px 8px;border-bottom:1px solid #e3e9ef}
+td+td,th+th{text-align:right}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:800px){.g{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Métricas de relevamientos</h1><button class="btn" id="act">Actualizar</button><a class="btn" href="panel.html">← Volver al panel</a><div id="st"></div></header>
+<main>
+<div class="k" id="k"></div>
+<div class="card"><h2>Avance por día</h2><canvas id="g" height="110"></canvas></div>
+<div class="g"><div class="card"><h2>Por zona</h2><div id="tz"></div></div><div class="card"><h2>Por relevador</h2><div id="tr"></div></div></div>
+<div class="card"><h2>Por día</h2><div id="td"></div></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="config.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let KEY=localStorage.getItem('pk')||'',ch=null;
+const grupo=(rows,f)=>{const m={};rows.forEach(r=>{const k=f(r)||'(sin dato)';const o=m[k]=m[k]||{t:0,d:0,p:0};o.t++;r.reja?o.p++:o.d++});return m};
+function tabla(id,m,cab,orden){
+  const ks=Object.keys(m).sort(orden||((a,b)=>m[b].t-m[a].t));
+  $(id).innerHTML='<table><tr><th>'+cab+'</th><th>Total</th><th>Directos</th><th>Pinza</th></tr>'+ks.map(k=>`<tr><td>${esc(k)}</td><td><b>${m[k].t}</b></td><td>${m[k].d}</td><td>${m[k].p}</td></tr>`).join('')+'</table>';
+}
+function mostrar(rows){
+  const np=rows.filter(r=>r.reja).length,cnt={};rows.forEach(r=>cnt[r.medidor]=(cnt[r.medidor]||0)+1);
+  const rep=Object.values(cnt).filter(n=>n>1).length;
+  const kp=[['Total',rows.length],['Directos',rows.length-np],['Reja para pinza',np],['% con pinza',rows.length?Math.round(np*100/rows.length)+'%':'0%'],['Medidores repetidos',rep],['Relevadores',new Set(rows.map(r=>r.relevador)).size]];
+  $('#k').innerHTML=kp.map(([a,b])=>`<div>${a}<b>${b}</b></div>`).join('');
+  tabla('#tz',grupo(rows,r=>r.zona),'Zona');tabla('#tr',grupo(rows,r=>r.relevador),'Relevador');
+  const dia=grupo(rows,r=>new Date(r.fecha).toLocaleDateString('sv-SE'));
+  const ds=Object.keys(dia).sort(),lab=ds.map(d=>d.split('-').reverse().join('/'));
+  let ac=0;const acum=ds.map(d=>ac+=dia[d].t);
+  tabla('#td',Object.fromEntries(ds.map((d,i)=>[lab[i],dia[d]])),'Día',(a,b)=>{const f=x=>x.split('/').reverse().join('');return f(b).localeCompare(f(a))});
+  if(ch)ch.destroy();
+  ch=new Chart($('#g'),{data:{labels:lab,datasets:[{type:'bar',label:'Cargados por día',data:ds.map(d=>dia[d].t),backgroundColor:'#0a6cc0'},{type:'line',label:'Acumulado',data:acum,borderColor:'#e08a00',backgroundColor:'#e08a00',tension:.2}]},options:{responsive:true,scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
+}
+async function cargar(){
+  if(!/^https:\/\/script\.google\.com\//.test(CFG.API_URL)){$('#st').textContent='Falta la URL del script en config.js';return}
+  if(!KEY){KEY=prompt('Clave del panel:')||'';localStorage.setItem('pk',KEY)}
+  $('#st').textContent='Actualizando…';
+  try{
+    const j=await (await fetch(CFG.API_URL+'?key='+encodeURIComponent(KEY))).json();
+    if(!j.ok){KEY='';localStorage.removeItem('pk');$('#st').textContent='Clave incorrecta: tocá Actualizar';return}
+    mostrar(j.rows);$('#st').textContent='Actualizado '+new Date().toLocaleTimeString('es-AR');
+  }catch(e){$('#st').textContent='No se pudo conectar con el script'}
+}
+$('#act').onclick=cargar;cargar();
+</script></body></html>
